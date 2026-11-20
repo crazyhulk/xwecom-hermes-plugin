@@ -100,7 +100,9 @@ class TurnBubbleMixin:
         self._turn_ids: dict[str, tuple[Turn, Optional[int]]] = {}  # fake id -> (turn, segment | None=status)
         self._inbound_sessions: dict[str, str] = {}  # inbound msg id -> adapter session key
         self._pending_inbound: dict[str, Any] = {}  # inbound msg id -> MessageEvent seen at intake
-        self._closed_openers: dict[str, None] = {}  # message ids whose turn already closed (no reopen), bounded
+        # message id -> the event whose turn already closed (bounded). Only that same event never reopens: core
+        # re-runs a message id with a NEW event (``/goal``'s kickoff keeps the command's id), which is a new turn.
+        self._closed_openers: dict[str, Any] = {}
         self._status_re, self._lasting_re, self._busy_ack_re = _status_patterns()
 
     def _now(self) -> float:
@@ -202,7 +204,10 @@ class TurnBubbleMixin:
             for older in self._live_turns(chat_id):
                 older.aliases.discard(opener)
         if opener and opener in self._closed_openers:
-            return  # that message's turn already ended: a late lifecycle call must not reopen it
+            closed_event = self._closed_openers[opener]
+            if trigger != "on_processing_start" or closed_event is None or closed_event is event:
+                return  # that message's turn already ended: a late lifecycle call must not reopen it
+            del self._closed_openers[opener]  # a new execution under the same id (``/goal`` kickoff): a new turn
         if not chat_id or getattr(event, "reply_expected", None) is False or getattr(event, "internal", False):
             logger.info("[%s] no turn bubble (chat=%s reply_expected=%s internal=%s)", self.name, chat_id,
                         getattr(event, "reply_expected", None), getattr(event, "internal", False))
@@ -226,8 +231,11 @@ class TurnBubbleMixin:
             for older in self._live_turns(chat_id):
                 if older.session == session:  # an internal turn: the session runs this message now
                     await self._hand_over(older, now)
-        turn = Turn(chat_id=chat_id, opener_id=opener, session=session, msg=self._book.register(chat_id, req_id),
-                    started=now, thinking_since=now, event=event,
+        # A synthetic prompt (a ``/goal`` continuation) runs the adapter lifecycle with no message id: it still
+        # gets a turn, and its replies — unanchored, like an internal turn's — join it (``_send_kind``).
+        turn = Turn(chat_id=chat_id, opener_id=opener or f"synthetic:{uuid.uuid4().hex[:12]}", session=session,
+                    msg=self._book.register(chat_id, req_id), started=now, thinking_since=now, event=event,
+                    synthetic=not opener,
                     is_group=str(getattr(source, "chat_type", "") or "") == "group", last_activity=now)
         self._turns.setdefault(chat_id, []).append(turn)
         logger.info("[%s] turn opened (%s) chat=%s opener=%s req_id=%s session=%s", self.name, trigger, chat_id,
@@ -280,7 +288,7 @@ class TurnBubbleMixin:
         if turn.closed:
             return
         turn.closed, turn.closed_at = True, self._now()
-        self._closed_openers[turn.opener_id] = None
+        self._closed_openers[turn.opener_id] = turn.event
         while len(self._closed_openers) > MAX_INBOUND_SESSIONS:
             self._closed_openers.pop(next(iter(self._closed_openers)))
         self._pending_inbound.pop(turn.opener_id, None)
@@ -490,13 +498,20 @@ class TurnBubbleMixin:
             # An internal turn's reply carries no anchor. It joins that turn when it is the chat's only live
             # turn; it never opens one (cron / send_message deliver unanchored with the same markers).
             turn = self._sole_session_turn(chat_id)
-            if turn is not None and turn.internal and (metadata.get("expect_edits") or metadata.get("notify")):
+            if turn is not None and (turn.internal or turn.synthetic) and (metadata.get("expect_edits") or metadata.get("notify")):
                 return turn, "reply"
             return None, None  # cron / send_message / anything not addressed to a turn
         turn = self._turn_for_message(chat_id, anchor)
         if turn is not None:
             return turn, "reply"
         marked = metadata.get("expect_edits") or metadata.get("notify")
+        if marked and anchor in self._closed_openers:
+            # A queued follow-up keeps the chain's first message id: a /goal continuation's reply may be anchored
+            # on the kickoff whose turn already closed. It belongs to the session's live continuation turn.
+            session = self._inbound_sessions.get(anchor)
+            newest = self._newest_of_session(chat_id, session) if session else None
+            if newest is not None and newest.synthetic:
+                return newest, "reply"
         if marked or anchor not in self._reply_req_ids or not self._is_busy_ack(content):
             return None, None
         session = self._inbound_sessions.get(anchor)

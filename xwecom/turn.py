@@ -122,6 +122,7 @@ class Turn:
     is_group: bool = False
     internal: bool = False  # a synthetic turn (no inbound message): drawn only once it has a tool or text
     turn_id: str = ""  # an internal turn: core's turn_id of the run that woke it
+    synthetic: bool = False  # opened by the lifecycle of a prompt with no message id (a /goal continuation)
     header: str = ""  # first line of the bubble (internal turns: INTERNAL_HEADER / INTERNAL_HEADER_CONT)
     aliases: set[str] = field(default_factory=set)  # inbound ids folded into this turn (busy acks)
     thinking: bool = True  # the model is working (cleared when reply text arrives)
