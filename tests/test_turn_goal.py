@@ -102,3 +102,28 @@ def test_continuation_reply_anchored_on_the_closed_kickoff_joins_the_continuatio
     h = run(go())
     assert h.wire.visible() == ["第一轮", "第二轮。"], h.wire.visible()
     assert h.outside == [("u1", "迟到的状态")], h.outside
+
+
+def test_goal_resume_progress_anchored_on_the_closed_command_lands_in_the_continuation_bubble():
+    """jarvis 2026-11-21 08:41: ``/goal resume`` answers and its turn closes; the continuation (no message id)
+    opens a synthetic turn, but core's progress / status lanes still anchor on the resume command's id."""
+    async def go():
+        h = Host()
+        cmd = _intake(h, "u1", "u1", "r1", "R1")
+        await h._start_turn(cmd)
+        await h.send("u1", "↻ Goal resumed", reply_to="r1", metadata={"notify": True})
+        cont = Event("u1", "u1", None)
+        await h._start_turn(cont)  # hands over (closes) the command's turn
+        h.llm_request_started("u1", "r1", at=0.0)
+        h._turn_tool_started("u1", "c1", "terminal", "r1", 0.0)
+        first = await asyncio.create_task(send_progress_messages(
+            h, ("send", "u1", "💻 terminal: ssh box ls", "r1")))
+        await asyncio.create_task(send_progress_messages(h, ("edit", first[0].message_id, "💻 terminal: ssh box ls (×2)")))
+        h._turn_tool_finished("u1", "c1", "r1", 1.0)
+        await h.send("u1", "续跑结论", reply_to="r1", metadata={"notify": True})
+        await h._complete_turns(cont)
+        await settle()
+        return h
+    h = run(go())
+    assert h.outside == [], h.outside
+    assert h.wire.visible() == ["↻ Goal resumed", "续跑结论"], h.wire.visible()

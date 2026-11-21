@@ -476,6 +476,18 @@ class TurnBubbleMixin:
         """``run_busy._send_busy_reply`` text: a busy ack (``{head}{detail}{tail}``) or a drain notice."""
         return matches_status(content, self._busy_ack_re) or matches_status(content, self._status_re)
 
+    def _turn_for_lane(self, chat_id: str, anchor: str) -> Optional[Turn]:
+        """The turn a progress / status-lane send belongs to. Its anchor is the session's message id, which a
+        queued follow-up or a ``/goal`` continuation keeps after that message's own turn closed: route it like
+        a hook — to the newest live turn of the anchor's session."""
+        if not anchor:
+            return self._sole_session_turn(chat_id)
+        turn = self._turn_for_message(chat_id, anchor)
+        if turn is not None:
+            return turn
+        session = self._session_of_message(chat_id, anchor)
+        return self._newest_of_session(chat_id, session) if session is not None else None
+
     def _send_kind(self, chat_id: str, content: str, reply_to: Optional[str],
                    metadata: dict[str, Any]) -> tuple[Optional[Turn], Optional[str]]:
         """(turn, "reply" | "status" | "ack" | "progress" | "agent_status") for a send that belongs to a live
@@ -487,12 +499,12 @@ class TurnBubbleMixin:
         if lane:
             # Core's tool-progress lane / agent status lane (identified by the coroutine making the call):
             # they belong to the turn of this chat when one session's turn is live.
-            turn = self._turn_for_message(chat_id, anchor) if anchor else self._sole_session_turn(chat_id)
+            turn = self._turn_for_lane(chat_id, anchor)
             return (turn, lane) if turn is not None else (None, None)
         if metadata.get("_interim_send"):
             if not self._is_status(content):
                 return None, None  # content (prose, a command, a plugin post, an answer tail): its own message
-            turn = self._turn_for_message(chat_id, anchor) if anchor else self._sole_session_turn(chat_id)
+            turn = self._turn_for_lane(chat_id, anchor)
             return (turn, "status") if turn is not None else (None, None)
         if not anchor:
             # An internal turn's reply carries no anchor. It joins that turn when it is the chat's only live
@@ -531,6 +543,11 @@ class TurnBubbleMixin:
             await self._open_from_hook(chat_id, anchor)
         turn, kind = self._send_kind(chat_id, content, reply_to, metadata)
         if turn is None:
+            if self._live_turns(chat_id):
+                logger.info("[%s] send left out of the live turn chat=%s anchor=%s lane=%s interim=%s marked=%s len=%d",
+                            self.name, chat_id, _anchor(reply_to, metadata) or None, self._send_lane() or None,
+                            bool(metadata.get("_interim_send")),
+                            bool(metadata.get("expect_edits") or metadata.get("notify")), len(content or ""))
             return None
         turn.touch(self._now())
         fake_id = f"xwt_{uuid.uuid4().hex[:16]}"

@@ -68,7 +68,7 @@ xwecom/
 - 第一次 `pre_api_request` / `pre_tool_call`；
 - 该轮第一条带标记（`notify` 或 `expect_edits`）的回复。
 
-`/goal`：启动轮复用 `/goal` 命令的 message id，但是一个新的 event；命令自己的轮次关掉后，同一 id 的**新 event** 的 `on_processing_start` 会开新气泡（同一个 event 迟到的重复调用仍不重开）。续跑轮是没有 message id 的合成消息，同样走适配器生命周期：照常开气泡（`synthetic`），无锚定的正文、以及锚定在已关闭启动轮上的带标记正文并入它。
+`/goal`：启动轮复用 `/goal` 命令的 message id，但是一个新的 event；命令自己的轮次关掉后，同一 id 的**新 event** 的 `on_processing_start` 会开新气泡（同一个 event 迟到的重复调用仍不重开）。续跑轮是没有 message id 的合成消息，同样走适配器生命周期：照常开气泡（`synthetic`），无锚定的正文、以及锚定在已关闭启动轮上的带标记正文并入它。工具进度 / 状态通道的锚点是会话的 message id（`/goal resume` 后是 resume 命令的 id，它的轮次已关闭），所以这两个通道按锚点所在会话找最新的活轮次，与 hook 的路由一致。
 
 例外：`reply_expected is False` 的消息不开气泡；内部唤醒不经过上述入口——后台进程完成 / watch 通知按 §5.4 的规则开自己的气泡，其它内部唤醒（goal、kanban、heartbeat 等）保持原路径。没有画任何东西的轮次不发帧，不会留下空气泡或「✅」。
 
@@ -203,7 +203,7 @@ hook 里的会话键、message id、聊天经由公开的 `gateway.session_conte
 
 ```bash
 PY=<hermes test-environment python>
-cd ~/xwecom-hermes-plugin && $PY -m pytest -q tests                 # 120 个单元测试
+cd ~/xwecom-hermes-plugin && $PY -m pytest -q tests                 # 121 个单元测试
 for f in load_check consumer_e2e hooks_approval_e2e turn_bubble_e2e turn_bubble_zh_e2e authority_e2e; do
   HERMES_DISABLE_LAZY_INSTALLS=1 PYTHONPATH=~/.hermes/hermes-agent $PY tests/e2e/$f.py
 done
