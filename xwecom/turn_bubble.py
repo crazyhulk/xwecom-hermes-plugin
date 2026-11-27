@@ -503,7 +503,12 @@ class TurnBubbleMixin:
             return (turn, lane) if turn is not None else (None, None)
         if metadata.get("_interim_send"):
             if not self._is_status(content):
-                return None, None  # content (prose, a command, a plugin post, an answer tail): its own message
+                # Core marks every mid-turn send (its first unmarked send seals the stream), so this is mostly
+                # the model talking between tool calls ("执行 A。先备份 data/"). That belongs in the turn's bubble:
+                # anchored on a live turn it joins as a body segment. Unanchored, or anchored on a turn that is
+                # gone, it keeps its own message (a late tail must not disappear into a sealed bubble).
+                turn = self._turn_for_message(chat_id, anchor) if anchor else None
+                return (turn, "reply") if turn is not None else (None, None)
             turn = self._turn_for_lane(chat_id, anchor)
             return (turn, "status") if turn is not None else (None, None)
         if not anchor:

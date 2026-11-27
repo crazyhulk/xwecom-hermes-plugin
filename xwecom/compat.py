@@ -164,6 +164,10 @@ def core_templates(key: str) -> list[str]:
 # simply stops the folding (the message gets its own bubble, as without the plugin's turn bubble).
 _PROGRESS_LANE = "send_progress_messages"
 _STATUS_LANE = "_send_or_update_status_coro"
+# Newer core (>=0.23.3) issues the per-tick progress edit/send from helpers on the same TurnRunner:
+# ``_edit_progress_message`` / ``_send_progress_text`` (gateway/run_turn_progress.py). ``send_progress_messages``
+# stays the loop; the adapter call is made one frame down, so the loop name alone no longer identifies the lane.
+_PROGRESS_LANE_HELPERS = ("_edit_progress_message", "_send_progress_text")
 
 
 def is_internal_wake(user_message: Any) -> bool:
@@ -185,6 +189,8 @@ def core_send_lane() -> str:
         name = task.get_coro().cr_code.co_name if task is not None else ""
     except Exception:
         return ""
+    if name in _PROGRESS_LANE_HELPERS:
+        return "progress"
     return {_PROGRESS_LANE: "progress", _STATUS_LANE: "status"}.get(name, "")
 
 

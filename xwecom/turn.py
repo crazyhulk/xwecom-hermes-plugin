@@ -27,6 +27,9 @@ from typing import Any
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 COMPLETED_MAX = 5
 NOTICES_MAX = 3  # status lines shown at once (newest kept); older persistent ones still reach the tail
+# A model call that has not returned for this long stops counting up on the "💭 Thinking" line (the turn's
+# own idle close still uses the activity clock: a hung call is activity, not silence).
+THINKING_STALL_SECONDS = 180.0
 SEGMENT_JOINER = "\n\n"
 INTERNAL_HEADER = "🔔 后台任务"  # tops an internal turn's bubble: it is not an answer to the user's last message
 INTERNAL_HEADER_CONT = "🔔 后台任务（续）"  # the same background run continuing after its first bubble sealed
@@ -167,6 +170,16 @@ class Turn:
         return f"{self.header}{SEGMENT_JOINER}{out}" if out and self.header else out
 
     # ── events ──────────────────────────────────────────────────────────
+    def thinking_elapsed(self, now: float) -> float:
+        """Seconds shown by the live "💭 Thinking" line — capped at ``THINKING_STALL_SECONDS``.
+
+        Core's ``pre_api_request`` is the only thing that restarts the clock, and a model call that never
+        returns (a hung provider, a queued request) would otherwise count up forever. The line still shows
+        activity (bubbles keep redrawing); past the cap it stops implying progress."""
+        if not self.thinking_since:
+            return 0.0
+        return min(max(now - self.thinking_since, 0.0), THINKING_STALL_SECONDS)
+
     def touch(self, now: float) -> None:
         self.last_activity = max(self.last_activity, now)
 
@@ -303,7 +316,7 @@ class Turn:
         if running:
             lines += [f"{spin} {run.running} ({int(now - run.started)}s)" for run in running]
         elif self.thinking and not self.tools and not self.internal:  # an internal turn never shows Thinking
-            lines.append(f"{spin} 💭 Thinking ({int(now - self.thinking_since)}s)")
+            lines.append(f"{spin} 💭 Thinking ({int(self.thinking_elapsed(now))}s)")
         lines += [n.text for n in list(self.notices.values())[-NOTICES_MAX:] if n.text]
         if lines and self.header and not self.body():
             lines.insert(0, self.header)

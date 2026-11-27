@@ -115,7 +115,8 @@ xwecom/
 | agent 状态（如「👁️ Hindsight — recalled N memories」） | `send_or_update_status`，或调用协程是 `_send_or_update_status_coro` | 一条状态行，按 status_key 原地更新 |
 | 心跳、卡住警告、审批超时、排空通知 | `_interim_send` 且文本完整匹配 core 对应 i18n 模板（字段按类型约束，如分钟数只能是数字） | 临时状态行 |
 | 忙碌提示（↪ Redirected / ⏳ Queued / steer / interrupt） | 未标记、锚定在同一会话的新入站消息上，且文本匹配忙碌提示模板 | 临时状态行，同时把新消息并入本轮（重定向后的答案落在同一气泡） |
-| 其他 `_interim_send`（澄清前的说明、审批卡前的完整命令、插件推送、答案尾巴） | — | 单独消息，不会被丢 |
+| 其他 `_interim_send`（澄清前的说明、插件推送、无锚定的答案尾巴） | — | 单独消息，不会被丢 |
+| 模型在两次工具调用之间说的话（带 `_interim_send`，锚定在本轮） | 能锚定到活轮次 | 正文分段（Hermes ≥0.23.3 给每一次中途发送都打这个标记，标记含义是「不是本轮最终答复」而不是「状态行」） |
 | 内部轮次的正文（无锚定，带 `expect_edits` / `notify`，未标 `_interim_send`） | 本聊天唯一的活轮次是内部轮次 | 正文分段（只并入，从不打开轮次） |
 | 审批提示、`force_proactive_send`、无锚定（cron / send_message）、锚定在其他会话或未知消息、锚定在别处的带标记 send（忙时的 `/status`） | — | 单独消息 |
 
@@ -191,7 +192,7 @@ core 把后台进程完成通知注入成 `MessageEvent(internal=True)`，没有
 
 | 依赖 | 用途 | 失效后果 |
 |---|---|---|
-| `send_progress_messages` / `_send_or_update_status_coro`（协程名） | 识别工具进度、状态通道 | 这些消息回到单独气泡，不丢内容 |
+| `send_progress_messages` / `_edit_progress_message` / `_send_progress_text` / `_send_or_update_status_coro`（协程名） | 识别工具进度、状态通道 | 这些消息回到单独气泡，不丢内容 |
 | `agent.i18n.t` 的状态/忙碌模板 | 识别心跳、忙碌提示 | 回退到本地英文副本；仍不匹配则单独成泡 |
 | `BasePlatformAdapter._source_session_key` | 群聊按发送者区分会话 | 回退为 `chat` / `chat:user` |
 | `agent.display.get_tool_verb` | 工具进度行的动作词前缀 | 动作词形式的行不作标签，工具保留默认标签 |
@@ -203,7 +204,7 @@ hook 里的会话键、message id、聊天经由公开的 `gateway.session_conte
 
 ```bash
 PY=<hermes test-environment python>
-cd ~/xwecom-hermes-plugin && $PY -m pytest -q tests                 # 121 个单元测试
+cd ~/xwecom-hermes-plugin && $PY -m pytest -q tests                 # 122 个单元测试
 for f in load_check consumer_e2e hooks_approval_e2e turn_bubble_e2e turn_bubble_zh_e2e authority_e2e; do
   HERMES_DISABLE_LAZY_INSTALLS=1 PYTHONPATH=~/.hermes/hermes-agent $PY tests/e2e/$f.py
 done

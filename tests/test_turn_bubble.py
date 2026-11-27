@@ -440,17 +440,33 @@ def test_r2_edited_interim_post_keeps_its_final_text_on_screen():
     assert h.outside == [("u1", "🔨 Deploy started")] and h.wire.visible() == ["answer"]
 
 
-def test_r2_emoji_led_answer_tail_is_content_not_a_status_line():
+def test_r2_emoji_led_interim_prose_folds_into_the_turn_body():
+    """Core marks every mid-turn send ``_interim_send`` (its first unmarked send seals the stream), so the marker
+    says "not the turn-final", NOT "a status line". Emoji-led prose the model wrote between tool calls is body
+    text: anchored on a live turn it joins that bubble instead of opening one of its own (jarvis 2026-11-27)."""
     async def go():
         h = Host(); e = h.inbound("u1", "u1", "m1", "R1")
         await h._start_turn(e)
-        await h.send("u1", "✅ All 3 checks passed.", metadata={"_interim_send": True})  # segment-break tail
-        await h.send("u1", "🎉 Done!", metadata={"_interim_send": True, "reply_to_message_id": "m1"})  # commentary
+        await h.send("u1", "✅ All 3 checks passed.", reply_to="m1", metadata={"_interim_send": True})
+        await h.send("u1", "🎉 Done!", metadata={"_interim_send": True, "reply_to_message_id": "m1"})
         await h._complete_turns(e)
         return h
     h = run(go())
-    assert [c for _, c in h.outside] == ["✅ All 3 checks passed.", "🎉 Done!"]
-    assert h.wire.frames == 0  # nothing folded, nothing dropped
+    assert h.outside == [], h.outside  # no stray bubble
+    assert "All 3 checks passed." in h.wire.visible()[-1] and "Done!" in h.wire.visible()[-1], h.wire.visible()
+
+
+def test_unanchored_interim_prose_still_keeps_its_own_message():
+    """Without an anchor nothing proves it belongs to the turn (cron / send_message post the same way): it goes
+    out on its own rather than risk landing inside a sealed bubble."""
+    async def go():
+        h = Host(); e = h.inbound("u1", "u1", "m1", "R1")
+        await h._start_turn(e)
+        await h.send("u1", "✅ All 3 checks passed.", metadata={"_interim_send": True})
+        await h._complete_turns(e)
+        return h
+    h = run(go())
+    assert [c for _, c in h.outside] == ["✅ All 3 checks passed."], h.outside
 
 
 def test_r3_req_death_after_an_acked_close_is_never_resent():
