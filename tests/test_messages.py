@@ -156,3 +156,18 @@ def test_close_seals_an_interrupted_message_without_the_overlay():
     run(go())
     assert wire.visible() == ["half"] and wire.finished == {wire.order[0]}
     assert book.open_messages(req_id="r") == []
+
+
+def test_rotate_due_skips_a_bubble_whose_lock_is_held():
+    """A redraw holding msg.lock must not wedge rotate_due — the ticker awaits it inline, so a blocking
+    ``async with msg.lock`` here froze every bubble when a stuck send held the lock (2026-12-17)."""
+    async def go():
+        clock = Clock(); wire = FakeWeCom(clock); book = MessageBook(wire, clock=clock)
+        msg = await book.create("c", "r", "hello", finalize=False)
+        clock.now += messages.ROTATE_AFTER_SECONDS + 1  # now due for rotation
+        await msg.lock.acquire()  # stand in for an in-flight redraw holding the lock
+        try:
+            return await asyncio.wait_for(book.rotate_due(), timeout=1.0)
+        finally:
+            msg.lock.release()
+    assert run(go()) == 0  # skipped, not blocked

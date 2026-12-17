@@ -59,6 +59,10 @@ NON_RESPONSE_COMMANDS = CALLBACK_COMMANDS | {APP_CMD_EVENT_CALLBACK}
 MAX_MESSAGE_LENGTH = 4000
 CONNECT_TIMEOUT_SECONDS = 20.0
 REQUEST_TIMEOUT_SECONDS = 15.0
+# Outbound websocket write bound. A half-open socket (WeCom stopped reading; inbound pings still
+# arrive) wedges the write buffer, and aiohttp's send awaits the drain with no timeout — unbounded,
+# that send and any lock it holds suspend forever (froze the turn-bubble ticker, 2026-12-17).
+SEND_TIMEOUT_SECONDS = 10.0
 HEARTBEAT_INTERVAL_SECONDS = 30.0
 RECONNECT_BACKOFF = [2, 5, 10, 30, 60]
 
@@ -361,7 +365,41 @@ class WeComAdapter(EmulatedEditingMixin, StreamWireMixin, WeComMediaMixin, ChatS
 
     async def _send_json(self, payload: dict[str, Any]) -> None:
         self._require_ws()
-        await self._ws.send_json(payload)
+        ws = self._ws
+        try:
+            await asyncio.wait_for(ws.send_json(payload), timeout=SEND_TIMEOUT_SECONDS)
+        except (asyncio.TimeoutError, TimeoutError):
+            # The write channel is dead (see SEND_TIMEOUT_SECONDS). Abort the socket so _read_events
+            # breaks and _listen_loop reconnects, and raise so the caller releases its lock instead of
+            # suspending forever.
+            logger.warning("[%s] outbound send stalled >%.0fs — aborting write-dead socket to force reconnect",
+                           self.name, SEND_TIMEOUT_SECONDS)
+            self._abort_socket(ws)
+            raise
+
+    def _abort_socket(self, ws: Any) -> None:
+        """Drop a write-wedged websocket so the listen loop reconnects. ``close()`` needs a writable
+        socket for its handshake — exactly what is stuck — so abort the transport directly; a
+        timeout-guarded ``close()`` is the fallback. Best-effort and detached: tearing down a dead
+        socket must never block or raise into the caller."""
+        for owner in (getattr(ws, "_writer", None), getattr(ws, "_conn", None), getattr(ws, "_response", None)):
+            transport = getattr(owner, "transport", None)
+            if transport is not None:
+                try:
+                    transport.abort()
+                except Exception:  # internal aiohttp state; best-effort teardown
+                    pass
+                break
+        async def _close() -> None:
+            try:
+                await asyncio.wait_for(ws.close(), timeout=SEND_TIMEOUT_SECONDS)
+            except Exception:  # a dead socket's close can hang or error; we already aborted
+                pass
+        try:
+            task = asyncio.get_running_loop().create_task(_close())
+            task.add_done_callback(lambda t: t.cancelled() or t.exception())
+        except RuntimeError:
+            pass
 
     async def _request(self, cmd: str, req_id: str, body: dict[str, Any], timeout: float) -> dict[str, Any]:
         future = self._pending_responses[req_id] = asyncio.get_running_loop().create_future()

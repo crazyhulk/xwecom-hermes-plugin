@@ -204,8 +204,8 @@ class EmulatedEditingMixin(TurnBubbleMixin):
             # bubble draws its own status area.
             turn_msgs = {t.msg.message_id for t in self._turns.get(chat_id, ())}
             bubbles = [m for m in self._book.open_messages(chat_id=chat_id) if m.message_id not in turn_msgs]
-            if bubbles:
-                await self._book.set_overlay(bubbles[-1], overlay)
+            if bubbles and not bubbles[-1].lock.locked():
+                await self._book.set_overlay(bubbles[-1], overlay)  # skip if a render holds the lock; redraws next tick
             if not overlay and not (self._activity.get(chat_id) and self._activity[chat_id].tools):
                 self._activity.pop(chat_id, None)
 

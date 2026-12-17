@@ -209,6 +209,8 @@ class MessageBook:
             live = msg.live
             if live is None or self._clock() - live.opened_at < self._rotate_after:
                 continue
+            if msg.lock.locked():
+                continue  # a redraw holds it; rotate on a later pass rather than wedge the ticker awaiting us
             async with msg.lock:
                 if msg.live is live and await self._rotate(msg, live):
                     rotated += 1
