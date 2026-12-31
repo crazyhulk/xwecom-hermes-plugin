@@ -128,7 +128,7 @@ def test_turn_is_registered_but_draws_nothing_until_something_happens():
         await settle()
         return h
     h = run(go())
-    assert h.wire.visible() == ["⠋ 💭 Thinking (0s)"]
+    assert h.wire.visible() == ["<think>⠋ 💭 Thinking (0s)"]
 
 
 def test_no_bubble_when_no_reply_is_expected():
@@ -308,7 +308,7 @@ def test_unanswered_earlier_turn_finishes_at_hand_over_and_never_shows_the_think
         return h, mid
     h, (r1_text, r1_finished, mid) = run(go())
     assert r1_finished and "think" not in r1_text and "Thinking" not in r1_text  # finished, empty, at hand-over
-    assert not any("<think>" in v for v in mid)
+    assert not any("<think></think>" in v for v in mid)
     assert h.wire.visible()[1:] == ["answer 2"]
 
 
@@ -706,7 +706,7 @@ def test_turn_opens_from_the_first_model_call_when_no_lifecycle_hook_ran():
         await settle()
         return h
     h = run(go())
-    assert h.wire.visible() == ["⠋ 💭 Thinking (0s)"]
+    assert h.wire.visible() == ["<think>⠋ 💭 Thinking (0s)"]
 
 
 def test_lifecycle_hook_after_the_backstop_does_not_open_a_second_bubble():

@@ -446,7 +446,8 @@ async def interrupted_then_follow_up_scenario():
 
     server, _ = await run_turn("interrupted turn + follow-up", turn)
     sent = [f for frames in server.history.values() for f in frames]
-    assert not any("<think>" in f for f in sent), "the empty <think></think> placeholder reached the wire"
+    assert not any("<think></think>" in f for f in sent), "the empty <think></think> placeholder reached the wire"
+    assert any(f.startswith("<think>") for f in sent), "live thinking must carry WeCom's native think animation"
     assert server.visible() == ["", "新问题的回答。"], server.visible()
     assert_all_closed_and_clean(server)
 
