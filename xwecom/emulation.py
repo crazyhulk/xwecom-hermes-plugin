@@ -98,7 +98,8 @@ class EmulatedEditingMixin(TurnBubbleMixin):
             try:
                 now = time.monotonic()
                 await self._tick_turns(now)
-                await self._redraw_timers()
+                # Periodic timer redraw disabled: every stream content update re-triggers WeCom's
+                # native typing animation, which flashes when updates arrive once a second.
                 if now - last_rotation_check >= ROTATION_CHECK_SECONDS:
                     last_rotation_check = now
                     await self._book.rotate_due()

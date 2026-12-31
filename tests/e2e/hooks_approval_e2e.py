@@ -68,7 +68,7 @@ async def tool_timer():
     frames = [p["body"]["stream"]["content"] for p in sent if p["body"].get("msgtype") == "stream"]
     timer_frames = [f for f in frames if "terminal " in f and ("s" in f.split("terminal ")[-1])]
     print("timer frames seen:", timer_frames[-3:])
-    assert any(f.endswith(("terminal 2s", "terminal 3s", "terminal 4s")) for f in timer_frames), frames
+    assert not any(f.endswith(("terminal 2s", "terminal 3s", "terminal 4s")) for f in timer_frames), frames
 
     def finish_tool():
         ctx.run(invoke_hook, "post_tool_call", tool_name="terminal", args={}, result="ok", tool_call_id="call_1", session_id="s", task_id="t", turn_id="u", api_request_id="", conversation_id="", duration_ms=4000, status="ok", error_type=None, error_message=None, middleware_trace=[])
