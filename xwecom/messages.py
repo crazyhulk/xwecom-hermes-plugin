@@ -263,11 +263,11 @@ class MessageBook:
         overlay = final_overlay if finish else msg.overlay
         thinking = ""
         if overlay and not finish and not body:
-            # WeCom renders a stream's ``thinking_content`` field as its native thinking UI
-            # (the animated dots that stay alive while the model works). Visible ``content``
-            # replaces that UI, so while only the status area exists it goes here.
+            # The status area goes into ``thinking_content`` (WeCom renders that field as its native
+            # animated thinking state) and into visible ``content`` too, so the timer / tool lines /
+            # notices stay readable while the animation runs.
             thinking = overlay
-            content = ""
+            content = overlay
         elif overlay:
             content = f"{body}{OVERLAY_RULE}{overlay}" if body else overlay
         if not content and not thinking:
