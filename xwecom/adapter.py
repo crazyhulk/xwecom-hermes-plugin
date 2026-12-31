@@ -102,6 +102,27 @@ def _content_of(container: dict[str, Any], key: str) -> str:
     return str(_dict_or_empty(container, key).get("content") or "").strip()
 
 
+
+def _tool_timer_enabled(extra: dict) -> bool:
+    """Opt-in spinner/elapsed timer: extra.tool_timer_enabled (or the legacy wecom extra key)."""
+    raw = extra.get("tool_timer_enabled")
+    if raw is None:
+        try:
+            from hermes_cli.config import load_config
+            cfg = load_config() or {}
+            platforms = ((cfg.get("gateway") or {}).get("platforms") or {})
+            for name in ("xwecom", "wecom"):
+                val = ((platforms.get(name) or {}).get("extra") or {}).get("tool_timer_enabled")
+                if val is not None:
+                    raw = val
+                    break
+        except Exception:
+            raw = None
+    if isinstance(raw, str):
+        return raw.strip().lower() in ("true", "1", "yes", "on")
+    return bool(raw) if raw is not None else False
+
+
 class WeComAdapter(EmulatedEditingMixin, StreamWireMixin, WeComMediaMixin, ChatSendQueueMixin, OwnAccessPolicyMixin, BasePlatformAdapter):
     """WeCom AI Bot adapter backed by a persistent WebSocket connection."""
 
@@ -142,6 +163,7 @@ class WeComAdapter(EmulatedEditingMixin, StreamWireMixin, WeComMediaMixin, ChatS
         self._text_batch_delay_seconds = env_float("HERMES_WECOM_TEXT_BATCH_DELAY_SECONDS", 0.6)
         self._text_batch_split_delay_seconds = env_float("HERMES_WECOM_TEXT_BATCH_SPLIT_DELAY_SECONDS", 2.0)
         self._attachment_text_merge_delay_seconds = _extra_float("attachment_text_merge_delay_seconds", 0.8)
+        self._tool_timer_enabled = _tool_timer_enabled(extra)
         self._device_id = uuid.uuid4().hex
         self._last_chat_req_ids: dict[str, str] = {}
         self._group_chat_ids: set[str] = set()  # groups can't receive proactive APP_CMD_SEND

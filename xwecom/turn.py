@@ -143,6 +143,7 @@ class Turn:
     final_sent: bool = False  # that complete reply was core's turn-final send (``notify``): seal it soon
     glued: set[int] = field(default_factory=set)  # segment i's successor is its fallback tail: no break between
     ticks: int = 0
+    show_timer: bool = False  # animated spinner + elapsed seconds (extra.tool_timer_enabled)
     last_activity: float = 0.0
     closed: bool = False
     closed_at: float = 0.0
@@ -309,14 +310,22 @@ class Turn:
 
     # ── rendering ───────────────────────────────────────────────────────
     def status(self, now: float) -> str:
-        """The live status area (timer/spinner animation disabled)."""
-        del now
-        lines = [f"✓ {run.shown}" for run in self.done if not run.cleared]
-        running = [run for run in self.tools.values() if not run.cleared]
-        if running:
-            lines += [run.running for run in running]
-        elif self.thinking and not self.tools and not self.internal:  # an internal turn never shows Thinking
-            lines.append("💭 Thinking")
+        """The live status area; the animated spinner/duration is opt-in (show_timer)."""
+        spin = SPINNER[self.ticks % len(SPINNER)]
+        if self.show_timer:
+            lines = [f"✓ {run.shown} ({run.took}s)" for run in self.done if not run.cleared]
+            running = [run for run in self.tools.values() if not run.cleared]
+            if running:
+                lines += [f"{spin} {run.running} ({int(now - run.started)}s)" for run in running]
+            elif self.thinking and not self.tools and not self.internal:
+                lines.append(f"{spin} 💭 Thinking ({int(self.thinking_elapsed(now))}s)")
+        else:
+            lines = [f"✓ {run.shown}" for run in self.done if not run.cleared]
+            running = [run for run in self.tools.values() if not run.cleared]
+            if running:
+                lines += [run.running for run in running]
+            elif self.thinking and not self.tools and not self.internal:
+                lines.append("💭 Thinking")
         lines += [n.text for n in list(self.notices.values())[-NOTICES_MAX:] if n.text]
         if lines and self.header and not self.body():
             lines.insert(0, self.header)
