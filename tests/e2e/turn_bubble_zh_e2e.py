@@ -44,8 +44,8 @@ class Screen:
             if st["id"] not in self.finished:
                 if st["id"] not in self.screen:
                     self.order.append(st["id"])
-                self.screen[st["id"]] = st["content"]
-                self.history.setdefault(st["id"], []).append(st["content"])
+                self.screen[st["id"]] = st["content"] if (st.get("finish") or st.get("content")) else st.get("thinking_content", "")
+                self.history.setdefault(st["id"], []).append(st["content"] if (st.get("finish") or st.get("content")) else st.get("thinking_content", ""))
                 if st["finish"]:
                     self.finished.add(st["id"])
         elif body.get("msgtype") == "markdown":

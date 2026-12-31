@@ -37,7 +37,7 @@ class FakeWeCom:
         self.first_frame_at: dict[str, float] = {}
         self.frames = 0
 
-    async def stream_frame(self, req_id, stream_id, content, *, finish):
+    async def stream_frame(self, req_id, stream_id, content, *, finish, thinking_content=""):
         self.frames += 1
         if req_id in self.dead:
             return FrameOutcome(ok=False, expired=True)
@@ -48,7 +48,9 @@ class FakeWeCom:
             return FrameOutcome(ok=True)  # acked, never rendered
         if stream_id not in self.screen:
             self.order.append(stream_id)
-        self.screen[stream_id] = content
+        # A live turn's status lives in WeCom's thinking_content field; the bubble shows it in
+        # place of visible content. A finished frame renders its content (even empty).
+        self.screen[stream_id] = content if (finish or content) else thinking_content
         if finish:
             self.finished.add(stream_id)
         return FrameOutcome(ok=True)

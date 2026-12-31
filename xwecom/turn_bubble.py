@@ -384,16 +384,8 @@ class TurnBubbleMixin:
     # ── drawing ─────────────────────────────────────────────────────────
     def _compose(self, turn: Turn) -> tuple[str, str]:
         """(body, status) of a live turn bubble. Cursors are stripped from every segment: a live WeCom
-        stream already reads as "typing", and the body prefix stays stable for the seal offsets.
-
-        Before any reply text, the status sits inside an unclosed ``<think>`` tag: that is WeCom's
-        native thinking/typing animation, and it keeps animating while the status is redrawn once a
-        second (OpenClaw's "等待模型响应 Ns" does the same). Plain text only makes the client flash its
-        typing dots on each update and stop. Internal turns never show it."""
-        body, status = turn.body(STREAM_CURSORS), turn.status(self._now())
-        if status and not body and not turn.internal:
-            status = f"<think>{status}"
-        return body, status
+        stream already reads as "typing", and the body prefix stays stable for the seal offsets."""
+        return turn.body(STREAM_CURSORS), turn.status(self._now())
 
     async def _redraw_turn(self, turn: Turn) -> bool:
         if turn.closed:

@@ -82,10 +82,14 @@ class StreamWireMixin:
     _REPLY_ACK_TIMEOUT = REPLY_ACK_TIMEOUT
 
     # ── messages.StreamWire ─────────────────────────────────────────────
-    async def stream_frame(self, req_id: str, stream_id: str, content: str, *, finish: bool) -> FrameOutcome:
+    async def stream_frame(self, req_id: str, stream_id: str, content: str, *, finish: bool,
+                           thinking_content: str = "") -> FrameOutcome:
         """Intermediate frames return at once (never awaited, never skipped); a finish frame reports its ack:
         delivered, dead req_id (846604), expired stream (846608) or indeterminate (no ack in time)."""
-        body = {"msgtype": "stream", "stream": {"id": stream_id, "finish": bool(finish), "content": truncate_utf8(content)}}
+        stream = {"id": stream_id, "finish": bool(finish), "content": truncate_utf8(content)}
+        if thinking_content:
+            stream["thinking_content"] = truncate_utf8(thinking_content)
+        body = {"msgtype": "stream", "stream": stream}
         try:
             if not finish:
                 await self._send_reply_queued(req_id, body, is_final=False)

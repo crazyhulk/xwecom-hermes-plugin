@@ -47,13 +47,13 @@ class Wire(FakeWeCom):
     """FakeWeCom with the real wire's ack semantics: a dead req_id answers 846604, which — as on the real
     wire — only an AWAITED frame (finish) can see: a fire-and-forget frame reports ok and renders nothing."""
 
-    async def stream_frame(self, req_id, stream_id, content, *, finish):
+    async def stream_frame(self, req_id, stream_id, content, *, finish, thinking_content=""):
         if req_id in self.dead:
             self.frames += 1
             if finish:
                 return FrameOutcome(ok=False, expired=True, req_dead=True)
             return FrameOutcome(ok=True)
-        return await super().stream_frame(req_id, stream_id, content, finish=finish)
+        return await super().stream_frame(req_id, stream_id, content, finish=finish, thinking_content=thinking_content)
 
 
 class Source:
@@ -128,7 +128,7 @@ def test_turn_is_registered_but_draws_nothing_until_something_happens():
         await settle()
         return h
     h = run(go())
-    assert h.wire.visible() == ["<think>⠋ 💭 Thinking (0s)"]
+    assert h.wire.visible() == ["⠋ 💭 Thinking (0s)"]
 
 
 def test_no_bubble_when_no_reply_is_expected():
@@ -308,7 +308,7 @@ def test_unanswered_earlier_turn_finishes_at_hand_over_and_never_shows_the_think
         return h, mid
     h, (r1_text, r1_finished, mid) = run(go())
     assert r1_finished and "think" not in r1_text and "Thinking" not in r1_text  # finished, empty, at hand-over
-    assert not any("<think></think>" in v for v in mid)
+    assert not any("<think>" in v for v in mid)
     assert h.wire.visible()[1:] == ["answer 2"]
 
 
@@ -488,10 +488,10 @@ class _Flaky(Wire):
     """A transient (non-846604) failure: the frame could not be sent at all (websocket blip)."""
     flaky = False
 
-    async def stream_frame(self, req_id, stream_id, content, *, finish):
+    async def stream_frame(self, req_id, stream_id, content, *, finish, thinking_content=""):
         if self.flaky:
             return FrameOutcome(ok=False)
-        return await super().stream_frame(req_id, stream_id, content, finish=finish)
+        return await super().stream_frame(req_id, stream_id, content, finish=finish, thinking_content=thinking_content)
 
 
 def test_g1_any_failed_close_resends_the_unproven_answer_once():
@@ -516,12 +516,12 @@ class _Rejecting(Wire):
         super().__init__(clock)
         self.errcode = errcode
 
-    async def stream_frame(self, req_id, stream_id, content, *, finish):
+    async def stream_frame(self, req_id, stream_id, content, *, finish, thinking_content=""):
         if finish:
             self.frames += 1
             dead = self.errcode in (846604, 846609)
             return FrameOutcome(ok=False, expired=dead, req_dead=dead)
-        return await super().stream_frame(req_id, stream_id, content, finish=finish)
+        return await super().stream_frame(req_id, stream_id, content, finish=finish, thinking_content=thinking_content)
 
 
 def test_g1_a_close_rejected_with_846609_resends_the_answer():
@@ -706,7 +706,7 @@ def test_turn_opens_from_the_first_model_call_when_no_lifecycle_hook_ran():
         await settle()
         return h
     h = run(go())
-    assert h.wire.visible() == ["<think>⠋ 💭 Thinking (0s)"]
+    assert h.wire.visible() == ["⠋ 💭 Thinking (0s)"]
 
 
 def test_lifecycle_hook_after_the_backstop_does_not_open_a_second_bubble():

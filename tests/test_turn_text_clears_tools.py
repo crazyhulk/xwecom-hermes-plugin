@@ -19,10 +19,10 @@ class RecordingWire(Wire):
         super().__init__(*a, **kw)
         self.log: list[str] = []
 
-    async def stream_frame(self, req_id, stream_id, content, *, finish):
-        outcome = await super().stream_frame(req_id, stream_id, content, finish=finish)
+    async def stream_frame(self, req_id, stream_id, content, *, finish, thinking_content=""):
+        outcome = await super().stream_frame(req_id, stream_id, content, finish=finish, thinking_content=thinking_content)
         if req_id not in self.dead:
-            self.log.append(content.replace("​", ""))
+            self.log.append((content or thinking_content).replace("​", ""))
         return outcome
 
 
@@ -78,7 +78,7 @@ def test_tool_lines_show_before_any_text():
     phases = run(two_tool_rounds(recording_host()))
     frames = phases["round1"]
     assert any("🔧 terminal" in f for f in frames), frames
-    assert frames[-1].startswith("<think>✓ terminal (2s)\n") and "💭 Thinking" in frames[-1], frames
+    assert frames[-1].startswith("✓ terminal (2s)\n") and "💭 Thinking" in frames[-1], frames
 
 
 def test_first_frame_with_text_carries_no_tool_lines():

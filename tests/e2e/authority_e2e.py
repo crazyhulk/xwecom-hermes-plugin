@@ -83,8 +83,8 @@ class Wire:
             if st["id"] not in self.finished:
                 if st["id"] not in self.screen:
                     self.order.append(st["id"])
-                self.screen[st["id"]] = st["content"]
-                self.history.setdefault(st["id"], []).append((time.monotonic() - self.t0, st["content"]))
+                self.screen[st["id"]] = st["content"] if (st.get("finish") or st.get("content")) else st.get("thinking_content", "")
+                self.history.setdefault(st["id"], []).append((time.monotonic() - self.t0, st["content"] if (st.get("finish") or st.get("content")) else st.get("thinking_content", "")))
                 if self.drop_after and self.drop_after in st["content"] and not st["finish"]:
                     self.down = True  # the whole answer is on screen; the close frame will not leave
                 if st["finish"]:

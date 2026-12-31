@@ -53,7 +53,8 @@ class FrameOutcome:
 
 
 class StreamWire(Protocol):
-    async def stream_frame(self, req_id: str, stream_id: str, content: str, *, finish: bool) -> FrameOutcome: ...
+    async def stream_frame(self, req_id: str, stream_id: str, content: str, *, finish: bool,
+                           thinking_content: str = "") -> FrameOutcome: ...
 
 
 @dataclass
@@ -63,6 +64,7 @@ class Bubble:
     offset: int  # body index where this bubble's text starts
     shown_upto: int = -1  # body index this bubble has displayed up to (-1 = nothing sent yet)
     shown: str = ""  # exact content of the last frame (dedup)
+    shown_thinking: str = ""  # thinking_content of the last frame (dedup)
     closed: bool = False
 
     @property
@@ -259,15 +261,23 @@ class MessageBook:
         body = msg.body[live.offset:]
         content = body
         overlay = final_overlay if finish else msg.overlay
-        if overlay:
+        thinking = ""
+        if overlay and not finish and not body:
+            # WeCom renders a stream's ``thinking_content`` field as its native thinking UI
+            # (the animated dots that stay alive while the model works). Visible ``content``
+            # replaces that UI, so while only the status area exists it goes here.
+            thinking = overlay
+            content = ""
+        elif overlay:
             content = f"{body}{OVERLAY_RULE}{overlay}" if body else overlay
-        if not content:
+        if not content and not thinking:
             content = "" if finish else THINKING_SEED
-        if content == live.shown:
+        if content == live.shown and thinking == live.shown_thinking:
             if not finish:
                 return True
             content += ZWSP  # WeCom silently drops a final frame identical to the previous one
-        outcome = await self._wire.stream_frame(msg.req_id, live.stream_id, content, finish=finish)
+        outcome = await self._wire.stream_frame(msg.req_id, live.stream_id, content, finish=finish,
+                                                thinking_content=thinking)
         if outcome.req_dead:
             live.closed = msg.req_dead = True  # nothing sent on this req_id renders: deliver another way
             return False
@@ -284,7 +294,7 @@ class MessageBook:
                                          final_overlay=final_overlay)
         if not outcome.ok:
             return False
-        live.shown, live.shown_upto = content, len(msg.body)
+        live.shown, live.shown_thinking, live.shown_upto = content, thinking, len(msg.body)
         if finish:
             msg.confirmed_upto = len(msg.body)
             msg.sealed_text = msg.body
@@ -299,7 +309,7 @@ class MessageBook:
     async def _seal(self, msg: VirtualMessage, bubble: Bubble, upto: int) -> bool:
         """Close *bubble* showing ``body[offset:upto]`` plus a continuation marker."""
         content = msg.body[bubble.offset:upto] + CONTINUED_SUFFIX
-        if content == bubble.shown:
+        if content == bubble.shown and not bubble.shown_thinking:
             content += ZWSP
         outcome = await self._wire.stream_frame(msg.req_id, bubble.stream_id, content, finish=True)
         bubble.closed = True
@@ -307,7 +317,7 @@ class MessageBook:
             msg.req_dead = True
             return False
         if outcome.ok:
-            bubble.shown, bubble.shown_upto = content, upto
+            bubble.shown, bubble.shown_thinking, bubble.shown_upto = content, "", upto
             msg.sealed_text = msg.body[:upto]
             return True
         # An expired bubble keeps what it last showed; carry on from there. Any other failure is real.

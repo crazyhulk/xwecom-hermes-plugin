@@ -73,8 +73,8 @@ class Recorder:
             if st["id"] not in self.finished:
                 if st["id"] not in self.screen:
                     self.order.append(st["id"])
-                self.screen[st["id"]] = st["content"]
-                self.history.setdefault(st["id"], []).append(st["content"])
+                self.screen[st["id"]] = st["content"] if (st.get("finish") or st.get("content")) else st.get("thinking_content", "")
+                self.history.setdefault(st["id"], []).append(st["content"] if (st.get("finish") or st.get("content")) else st.get("thinking_content", ""))
                 if st["finish"]:
                     self.finished.add(st["id"])
         elif cmd in ("aibot_respond_msg", "aibot_send_msg") and body.get("msgtype") == "markdown":
@@ -446,8 +446,7 @@ async def interrupted_then_follow_up_scenario():
 
     server, _ = await run_turn("interrupted turn + follow-up", turn)
     sent = [f for frames in server.history.values() for f in frames]
-    assert not any("<think></think>" in f for f in sent), "the empty <think></think> placeholder reached the wire"
-    assert any(f.startswith("<think>") for f in sent), "live thinking must carry WeCom's native think animation"
+    assert not any("<think>" in f for f in sent), "the empty <think></think> placeholder reached the wire"
     assert server.visible() == ["", "新问题的回答。"], server.visible()
     assert_all_closed_and_clean(server)
 
