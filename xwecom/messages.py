@@ -262,13 +262,7 @@ class MessageBook:
         content = body
         overlay = final_overlay if finish else msg.overlay
         thinking = ""
-        if overlay and not finish and not body:
-            # The status area goes into ``thinking_content`` (WeCom renders that field as its native
-            # animated thinking state) and into visible ``content`` too, so the timer / tool lines /
-            # notices stay readable while the animation runs.
-            thinking = overlay
-            content = overlay
-        elif overlay:
+        if overlay:
             content = f"{body}{OVERLAY_RULE}{overlay}" if body else overlay
         if not content and not thinking:
             content = "" if finish else THINKING_SEED
