@@ -423,8 +423,9 @@ class TurnBubbleMixin:
                     continue
                 if turn.msg.live is None and not turn.msg.bubbles and now - turn.started < OPEN_AFTER_SECONDS:
                     continue  # opened lazily: the first model call, tool or reply draws it
-                turn.ticks += 1
-                self._spawn(self._redraw_turn(turn))
+                # No periodic redraw: WeCom re-runs its typing animation on every stream update and
+                # flashes it when updates arrive once a second. State changes (hooks / replies) still
+                # redraw via _kick / send, so status text remains visible without the flashing.
 
     def _forget_closed_turns(self, now: float, max_age: float = 3600.0) -> None:
         for chat_id, turns in list(self._turns.items()):

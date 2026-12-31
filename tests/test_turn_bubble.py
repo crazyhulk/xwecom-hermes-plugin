@@ -873,7 +873,8 @@ def test_f5_a_turn_whose_finish_waits_on_a_lost_ack_never_stops_other_turns_draw
         bob_frames = [c for sid, c in h.wire.screen.items() if "Thinking" in c]
         return h.wire.frames - before, bob_frames
     drawn, shown = run(go())
-    assert drawn == 3  # Bob's bubble ticked every second; Alice's was skipped, not waited on
+    assert drawn == 0  # no periodic redraw: stream updates would re-run WeCom's typing animation
+    assert shown and all("Thinking" in c for c in shown)
 
 
 # ── F1 / F3 (fourth review) ─────────────────────────────────────────────
