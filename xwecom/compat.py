@@ -81,10 +81,14 @@ def certifi_cafile() -> Optional[str]:
 def live_adapter(platform: Any) -> Any:
     """The running gateway's adapter for *platform* in the active profile, or None."""
     try:
-        from tools.send_message_senders import _live_adapter
+        from gateway.outbound.senders import _live_adapter
         return _live_adapter(platform)[1]
     except Exception:
-        return None
+        try:
+            from tools.send_message_senders import _live_adapter
+            return _live_adapter(platform)[1]
+        except Exception:
+            return None
 
 
 def parse_nonempty(ref: str):

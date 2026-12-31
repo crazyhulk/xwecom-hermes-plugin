@@ -245,7 +245,10 @@ class EmulatedEditingMixin(TurnBubbleMixin):
         clicker = str((body.get("from") or {}).get("userid") or "")
         resolved = 0
         try:
-            from tools.approval import resolve_gateway_approval_card
+            try:
+                from approval.gate import resolve_gateway_approval_card
+            except ImportError:  # older Hermes (approval moved out of tools/)
+                from tools.approval import resolve_gateway_approval_card
             resolved = resolve_gateway_approval_card(state["session_key"], choice, state["request_id"],
                                                      actor_id=clicker or None, extra=self.config.extra)
         except Exception as exc:

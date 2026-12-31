@@ -102,8 +102,12 @@ async def approval_card():
     adapter._ws, adapter._running = _WS(), True
     adapter._remember_chat_req_id("user1", "REQ-2")
 
-    from tools import approval
-    from tools.approval_gateway_wait import _ApprovalEntry
+    try:
+        from approval import gate as approval
+        from approval.gateway_wait import _ApprovalEntry
+    except ImportError:  # older Hermes (approval moved out of tools/)
+        from tools import approval
+        from tools.approval_gateway_wait import _ApprovalEntry
     entry = _ApprovalEntry({"command": "rm -rf /tmp/x", "request_id": "rq-1"})
     approval._gateway_queues.setdefault("sess-1", []).append(entry)
 
