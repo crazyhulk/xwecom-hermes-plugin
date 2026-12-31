@@ -309,14 +309,14 @@ class Turn:
 
     # ── rendering ───────────────────────────────────────────────────────
     def status(self, now: float) -> str:
-        """The live status area (spinner frame advances with ``ticks``)."""
-        spin = SPINNER[self.ticks % len(SPINNER)]
-        lines = [f"✓ {run.shown} ({run.took}s)" for run in self.done if not run.cleared]
+        """The live status area (timer/spinner animation disabled)."""
+        del now
+        lines = [f"✓ {run.shown}" for run in self.done if not run.cleared]
         running = [run for run in self.tools.values() if not run.cleared]
         if running:
-            lines += [f"{spin} {run.running} ({int(now - run.started)}s)" for run in running]
+            lines += [run.running for run in running]
         elif self.thinking and not self.tools and not self.internal:  # an internal turn never shows Thinking
-            lines.append(f"{spin} 💭 Thinking ({int(self.thinking_elapsed(now))}s)")
+            lines.append("💭 Thinking")
         lines += [n.text for n in list(self.notices.values())[-NOTICES_MAX:] if n.text]
         if lines and self.header and not self.body():
             lines.insert(0, self.header)

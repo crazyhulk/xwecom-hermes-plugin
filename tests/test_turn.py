@@ -33,31 +33,31 @@ def new_turn(now: float = 0.0) -> "Turn":
 # ── status area ─────────────────────────────────────────────────────────
 def test_thinking_is_shown_from_zero_seconds_without_model_name():
     t = new_turn(100.0)
-    assert t.status(100.0) == "⠋ 💭 Thinking (0s)"
+    assert t.status(100.0) == "💭 Thinking"
     t.ticks = 2
-    assert t.status(107.4) == "⠹ 💭 Thinking (7s)"
+    assert t.status(107.4) == "💭 Thinking"
 
 
 def test_thinking_counts_from_the_latest_model_call():
     t = new_turn(0.0)
     t.llm_request_started(50.0)
-    assert t.status(53.0).endswith("💭 Thinking (3s)")
+    assert t.status(53.0).endswith("💭 Thinking")
 
 
 def test_running_tool_replaces_thinking_and_completes_into_history():
     t = new_turn(0.0)
     t.tool_started("call_1", "terminal", 10.0)
-    assert t.status(14.0) == "⠋ 🔧 terminal (4s)"
+    assert t.status(14.0) == "🔧 terminal"
     t.tool_finished("call_1", 13.0)
     assert t.completed == ["✓ terminal (3s)"]
-    assert t.status(15.0) == "✓ terminal (3s)\n⠋ 💭 Thinking (2s)"
+    assert t.status(15.0) == "✓ terminal\n💭 Thinking"
 
 
 def test_parallel_tools_each_get_a_line_and_a_model_call_closes_the_round():
     t = new_turn(0.0)
     t.tool_started("a", "terminal", 1.0)
     t.tool_started("b", "web_search", 2.0)
-    assert t.status(5.0).splitlines() == ["⠋ 🔧 terminal (4s)", "⠋ 🔧 web_search (3s)"]
+    assert t.status(5.0).splitlines() == ["🔧 terminal", "🔧 web_search"]
     t.llm_request_started(6.0)  # core: a new model call means every tool of the round is done
     assert t.completed == ["✓ terminal (5s)", "✓ web_search (4s)"] and not t.tools
 
@@ -123,10 +123,10 @@ def test_registered_message_draws_nothing_until_the_first_redraw():
     async def go():
         msg = book.register("c", "r")
         assert wire.frames == 0 and book.get(msg.message_id) is msg
-        await book.redraw(msg, lambda: ("", "⠋ 💭 Thinking (0s)"))
+        await book.redraw(msg, lambda: ("", "💭 Thinking"))
         return msg
     run(go())
-    assert wire.visible() == ["⠋ 💭 Thinking (0s)"]
+    assert wire.visible() == ["💭 Thinking"]
 
 
 def test_redraw_puts_status_under_body_and_finalize_drops_it():
@@ -134,12 +134,12 @@ def test_redraw_puts_status_under_body_and_finalize_drops_it():
 
     async def go():
         msg = book.register("c", "r")
-        await book.redraw(msg, lambda: ("answer", "⠙ 💭 Thinking (2s)"))
+        await book.redraw(msg, lambda: ("answer", "💭 Thinking"))
         live = wire.visible()[0]
         await book.redraw(msg, lambda: ("answer\n\n---\n✓ terminal (3s)", ""), finalize=True)
         return live, msg
     live, msg = run(go())
-    assert live == "answer\n\n---\n⠙ 💭 Thinking (2s)"
+    assert live == "answer\n\n---\n💭 Thinking"
     assert wire.visible() == ["answer\n\n---\n✓ terminal (3s)"] and msg.finalized and msg.live is None
 
 
@@ -148,12 +148,12 @@ def test_turn_bubble_past_the_ten_minute_wall_rotates_and_status_moves_to_the_ne
 
     async def go():
         msg = book.register("c", "r")
-        await book.redraw(msg, lambda: ("", "⠋ 💭 Thinking (0s)"))
+        await book.redraw(msg, lambda: ("", "💭 Thinking"))
         clock.now = 545
         assert await book.rotate_due() == 1
-        await book.redraw(msg, lambda: ("", "⠙ 💭 Thinking (546s)"))
+        await book.redraw(msg, lambda: ("", "💭 Thinking"))
         clock.now = 700  # first bubble is now past 600s; the second is not
-        await book.redraw(msg, lambda: ("the answer", "⠹ 💭 Thinking (700s)"))
+        await book.redraw(msg, lambda: ("the answer", "💭 Thinking"))
         await book.redraw(msg, lambda: ("the answer", ""), finalize=True)
     run(go())
     shown = wire.visible()
@@ -187,7 +187,7 @@ def test_freeze_closes_running_tools_and_stops_thinking():
     t = new_turn(0.0)
     t.tool_started("a", "terminal", 1.0)
     t.freeze(4.0)
-    assert t.completed == ["✓ terminal (3s)"] and not t.tools and t.status(5.0) == "✓ terminal (3s)"
+    assert t.completed == ["✓ terminal (3s)"] and not t.tools and t.status(5.0) == "✓ terminal"
 
 
 def test_status_shows_only_the_newest_notices():
@@ -256,16 +256,16 @@ def test_reply_text_clears_tool_lines_and_a_later_round_shows_alone():
     t.tool_started("a", "terminal", 0.0)
     t.tool_started("b", "web_search", 0.0)
     t.tool_finished("a", 2.0)
-    assert t.status(3.0) == "✓ terminal (2s)\n⠋ 🔧 web_search (3s)"
+    assert t.status(3.0) == "✓ terminal\n🔧 web_search"
     i = t.add_segment("Hello")
     assert t.status(4.0) == ""  # running and completed lines both gone, no thinking either
     t.llm_request_started(5.0)  # closes the still-running web_search: it stays hidden
     t.tool_started("c", "read_file", 5.0)
-    assert t.status(6.0) == "⠋ 🔧 read_file (1s)"
+    assert t.status(6.0) == "🔧 read_file"
     t.tool_finished("c", 7.0)
-    assert t.status(7.0) == "✓ read_file (2s)\n⠋ 💭 Thinking (0s)"
+    assert t.status(7.0) == "✓ read_file\n💭 Thinking"
     t.set_segment(i, "Hello")  # an edit that adds no text clears nothing
-    assert t.status(7.0).startswith("✓ read_file (2s)")
+    assert t.status(7.0).startswith("✓ read_file")
     t.llm_request_started(8.0)
     t.set_segment(i, "Hello world")
     assert t.status(8.0) == "" and t.final_tail() == ""
@@ -281,9 +281,9 @@ def test_late_delivered_text_keeps_the_tool_its_own_model_call_started():
     t.llm_request_started(2.0)  # round 2: the model says "let me search" and calls web_search
     t.tool_started("b", "web_search", 2.0)
     t.add_segment("let me search")  # ... whose text lands now
-    assert t.status(3.0) == "⠋ 🔧 web_search (1s)"
+    assert t.status(3.0) == "🔧 web_search"
     t.tool_finished("b", 4.0)
-    assert t.status(4.0) == "✓ web_search (2s)\n⠋ 💭 Thinking (0s)"
+    assert t.status(4.0) == "✓ web_search\n💭 Thinking"
     t.llm_request_started(4.0)
     t.add_segment("found it")
     assert t.status(5.0) == ""

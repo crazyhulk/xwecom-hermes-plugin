@@ -78,7 +78,7 @@ def test_tool_lines_show_before_any_text():
     phases = run(two_tool_rounds(recording_host()))
     frames = phases["round1"]
     assert any("🔧 terminal" in f for f in frames), frames
-    assert frames[-1].startswith("✓ terminal (2s)\n") and "💭 Thinking" in frames[-1], frames
+    assert frames[-1].startswith("✓ terminal\n") and "💭 Thinking" in frames[-1], frames
 
 
 def test_first_frame_with_text_carries_no_tool_lines():
@@ -92,7 +92,7 @@ def test_second_tool_round_shows_below_the_text_without_the_first_round():
     phases = run(two_tool_rounds(recording_host()))
     frames = phases["round2"]
     assert any(f.startswith("Let me check\n\n---\n") and "🔧 web_search" in f for f in frames), frames
-    assert frames[-1].startswith("Let me check\n\n---\n✓ web_search (2s)"), frames
+    assert frames[-1].startswith("Let me check\n\n---\n✓ web_search"), frames
     assert not any("terminal" in f for f in frames), "an earlier round's tools came back"
 
 

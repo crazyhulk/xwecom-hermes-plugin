@@ -128,7 +128,7 @@ def test_turn_is_registered_but_draws_nothing_until_something_happens():
         await settle()
         return h
     h = run(go())
-    assert h.wire.visible() == ["⠋ 💭 Thinking (0s)"]
+    assert h.wire.visible() == ["💭 Thinking"]
 
 
 def test_no_bubble_when_no_reply_is_expected():
@@ -706,7 +706,7 @@ def test_turn_opens_from_the_first_model_call_when_no_lifecycle_hook_ran():
         await settle()
         return h
     h = run(go())
-    assert h.wire.visible() == ["⠋ 💭 Thinking (0s)"]
+    assert h.wire.visible() == ["💭 Thinking"]
 
 
 def test_lifecycle_hook_after_the_backstop_does_not_open_a_second_bubble():
@@ -797,7 +797,7 @@ def test_tool_progress_lane_labels_the_status_lines_instead_of_a_second_bubble()
         return h, first, live
     h, first, live = run(go())
     assert first[0].message_id.startswith("xwt_") and h.outside == []
-    assert "🔍 Searching the web for herdr.dev (0s)" in live and "📄 Reading https://herdr.dev (0s)" in live
+    assert "🔍 Searching the web for herdr.dev" in live and "📄 Reading https://herdr.dev" in live
     assert len(h.wire.order) == 1
     assert h.wire.visible() == ["answer"]
 

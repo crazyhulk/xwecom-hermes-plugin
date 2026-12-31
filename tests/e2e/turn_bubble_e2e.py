@@ -217,10 +217,7 @@ async def live_bug_scenario():
     server, _ = await run_turn("live bug (tier low): thinking → redirect → streamed answer", turn)
     assert server.visible() == ["我是一个AI 助手。"], server.visible()
     frames = server.history[server.order[0]]
-    secs = thinking_seconds(frames)
-    print("   thinking seconds seen:", secs)
-    assert secs and secs[0] == 0, "thinking must show from 0s, before any token"
-    assert len(set(secs)) >= 1, secs
+    assert any("💭 Thinking" in f for f in frames), "thinking must show before any token"
     assert any("↪ Redirected" in f for f in frames), "redirect ack must show in the turn bubble"
     assert not any("secret-model-x" in f or "API call" in f for f in frames), "model identity leaked"
     assert_all_closed_and_clean(server)
@@ -261,10 +258,9 @@ async def tool_scenario():
 
     server, _ = await run_turn("tool: thinking → terminal → thinking → answer", turn)
     frames = server.history[server.order[0]]
-    running = [int(m.group(1)) for f in frames for m in [re.search(r"[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] 🔧 terminal \((\d+)s\)", f)] if m]
-    assert running and running == sorted(running), frames
+    assert any("🔧 terminal" in f for f in frames), frames
     assert not any("Thinking" in f and "🔧" in f for f in frames), "thinking must yield to a running tool"
-    assert any("✓ terminal (2s)\n" in f and "💭 Thinking" in f for f in frames), "completed tool above thinking"
+    assert any("✓ terminal\n" in f and "💭 Thinking" in f for f in frames), "completed tool above thinking"
     shown = server.visible()
     first_text = next(f for f in frames if f.startswith("查到了"))
     assert "✓" not in first_text and "terminal" not in first_text, f"text must clear the tool lines: {first_text!r}"

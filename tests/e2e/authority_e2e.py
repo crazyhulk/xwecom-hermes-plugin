@@ -256,17 +256,13 @@ def check_turn(wire, sent_at, *, tick_window):
     """What the user must see, whatever happened to acks."""
     bubble = answer_bubble(wire)
     frames = wire.history[bubble]
-    thinking = [(ts - sent_at, int(m.group(1))) for ts, c in frames for m in [re.search(r"💭 Thinking \((\d+)s\)", c)] if m]
-    assert thinking and thinking[0][0] < 2.0, f"thinking must appear within ~1s of the inbound (+batch delay): {thinking}"
-    assert len({s for _, s in thinking}) >= 1, f"thinking must show: {thinking}"
-    # The status keeps redrawing through the tools: the elapsed seconds of a running tool advance.
-    running = [int(m.group(1)) for ts, c in frames if tick_window[0] <= ts - sent_at <= tick_window[1]
-               for m in [re.search(r"🔍 Searching the web for herdr\.dev \((\d+)s\)", c)] if m]
-    assert len(set(running)) >= 1, f"the running tool line must show: {running}"
+    thinking = [ts - sent_at for ts, c in frames if "💭 Thinking" in c]
+    assert thinking and thinking[0] < 2.0, f"thinking must appear within ~1s of the inbound (+batch delay): {thinking}"
+    assert any("🔍 Searching the web for herdr.dev" in c for _, c in frames), "the running tool line must show"
     final = wire.screen[bubble].replace("\u200b", "")
     assert final == "herdr 是一个终端里的代理管理器。", f"the closed bubble carries no tool footer: {final!r}"
     before = [c for _, c in frames if not c.startswith("herdr")]
-    assert any("✓ Searching the web for herdr.dev (" in c and "✓ Reading https://herdr.dev (" in c for c in before), \
+    assert any("✓ Searching the web for herdr.dev" in c and "✓ Reading https://herdr.dev" in c for c in before), \
         "completed tools must show while there is no text yet"
     first_text = next(c for _, c in frames if c.startswith("herdr"))
     assert not any(m in first_text for m in ("✓", "Searching", "Reading", "💭")), \
@@ -349,7 +345,7 @@ def check_two_rounds(wire):
     frames = [c.replace("\u200b", "") for s in bubbles for _, c in wire.history[s]]
     shown = [wire.screen[s].replace("\u200b", "") for s in bubbles]
     first = next(i for i, c in enumerate(frames) if c.startswith("先看"))
-    assert any("✓ Running ls (" in c for c in frames[:first]), f"completed tool before any text: {frames[:first]}"
+    assert any("✓ Running ls" in c for c in frames[:first]), f"completed tool before any text: {frames[:first]}"
     # The text clears round 1. It may already carry round 2's own tool below it: the consumer delivers the
     # text on its own task, so it can land after the tool its model call started (real path, seen here).
     assert "ls" not in frames[first] and "✓" not in frames[first], f"text clears round 1: {frames[first]!r}"
@@ -357,7 +353,7 @@ def check_two_rounds(wire):
     assert round2, f"the second round must show below the text: {frames[first:]}"
     assert all(c.startswith("先看一下。\n\n---\n") for c in round2), round2
     assert not any("ls" in c for c in round2), f"round 1 came back: {round2}"
-    assert any("✓ Searching the web for herdr.dev (" in c for c in round2), round2
+    assert any("✓ Searching the web for herdr.dev" in c for c in round2), round2
     last_round2 = max(i for i, c in enumerate(frames) if c in round2)
     after = frames[last_round2 + 1:]
     assert after and all("Searching" not in c and "✓" not in c for c in after), after
@@ -521,7 +517,7 @@ def check_internal_turn(wire, adapter):
     frames = [c.replace("\u200b", "") for _, c in wire.history[bubble]]
     assert any("ssh box uptime" in c for c in frames), f"the internal turn's tool lines show: {frames}"
     assert not any(c.strip().startswith("(×") for c in frames), "a bare (×2) fragment"
-    assert not frames[0].startswith(("⠋ 💭", "<think>")), f"no thinking placeholder before a tool or text: {frames[0]!r}"
+    assert not frames[0].startswith(("💭 Thinking", "<think>")), f"no thinking placeholder before a tool or text: {frames[0]!r}"
     assert all(s in wire.finished for s in wire.order), "a bubble was left open"
     assert not any("Thinking" in c or "memory" in c for c in frames), f"review fork / thinking in the bubble: {frames}"
     assert not any(not t.closed for ts in adapter._turns.values() for t in ts), "a turn is still live (spinning)"

@@ -68,7 +68,7 @@ def test_internal_turn_shows_its_tools_before_text():
         await settle()
         return h
     h = run(go())
-    assert h.wire.visible() == [HDR + "\n⠋ 🔧 terminal (0s)"], h.wire.visible()
+    assert h.wire.visible() == [HDR + "\n🔧 terminal"], h.wire.visible()
 
 
 def test_silent_internal_wake_draws_nothing():
