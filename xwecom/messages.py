@@ -264,8 +264,8 @@ class MessageBook:
         thinking = ""
         if overlay:
             content = f"{body}{OVERLAY_RULE}{overlay}" if body else overlay
-        if not content and not thinking:
-            content = "" if finish else THINKING_SEED
+        if not content and not thinking and not finish:
+            return True  # never send WeCom's empty-stream <think> placeholder: it flashes its typing UI
         if content == live.shown and thinking == live.shown_thinking:
             if not finish:
                 return True
