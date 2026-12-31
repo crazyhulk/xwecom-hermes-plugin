@@ -16,12 +16,15 @@ streams (``messages.MessageBook``):
   running a tool, between Hermes' own edits (fed by ``pre_tool_call`` / ``post_tool_call`` hooks).
 * exec approvals render as a WeCom ``button_interaction`` template card; a click resolves the request
   through the published ``resolve_gateway_approval_card`` and updates the card in place.
+* clarify prompts with choices render as a ``vote_interaction`` template card (checkbox + submit);
+  a submit resolves through the published ``resolve_gateway_clarify``.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import time
 import uuid
@@ -72,6 +75,7 @@ class EmulatedEditingMixin(TurnBubbleMixin):
         self._book = MessageBook(self)
         self._activity: dict[str, _ChatActivity] = {}
         self._approval_cards: dict[str, dict[str, Any]] = {}  # task_id -> card state
+        self._clarify_cards: dict[str, dict[str, Any]] = {}  # task_id -> clarify card state
         self._ticker_task: Optional[asyncio.Task] = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._init_turns()
@@ -236,13 +240,17 @@ class EmulatedEditingMixin(TurnBubbleMixin):
         return SendResult(success=True, message_id=task_id)
 
     async def _on_template_card_event(self, payload: dict[str, Any]) -> bool:
-        """Button click → resolve the approval it was rendered for, then grey the card out. True if handled."""
+        """Button click → resolve the approval (or clarify) it was rendered for, then update the card
+        in place. True if handled."""
         body = payload.get("body") or {}
         event = (body.get("event") or {}).get("template_card_event") or {}
         task_id, choice = str(event.get("task_id") or ""), str(event.get("event_key") or "")
         state = self._approval_cards.get(task_id)
         if state is None:
-            return False
+            clarify = self._clarify_cards.get(task_id)
+            if clarify is None:
+                return False
+            return await self._on_clarify_card_event(payload, event, clarify)
         clicker = str((body.get("from") or {}).get("userid") or "")
         resolved = 0
         try:
@@ -267,4 +275,135 @@ class EmulatedEditingMixin(TurnBubbleMixin):
         except Exception as exc:
             logger.debug("[%s] approval card update failed: %s", self.name, exc)
         logger.info("[%s] approval click task=%s choice=%s resolved=%d by=%s", self.name, task_id, choice, resolved, clicker)
+        return True
+
+    # ── clarify card (vote_interaction) ─────────────────────────────────
+    # WeCom template-card limits (developer.work.weixin.qq.com path/101032): checkbox option text
+    # ≤11 chars, ≤20 options, main_title.title ≤26 chars, task_id ≤128 bytes of [0-9a-zA-Z_-@].
+    CLARIFY_MAX_OPTIONS = 20
+    CLARIFY_OPTION_CHARS = 11
+    CLARIFY_TITLE_CHARS = 26
+    CLARIFY_SUBMIT_KEY = "submit"
+
+    @staticmethod
+    def _clarify_pending(clarify_id: str) -> Any:
+        """The pending clarify entry from either Hermes layout (``approval.clarify_gateway`` on
+        newer core, ``tools.clarify_gateway`` on older). None when unknown/answered."""
+        try:
+            from approval.clarify_gateway import get_pending  # newer core
+            return get_pending(clarify_id)
+        except ImportError:
+            pass
+        except Exception:
+            return None
+        try:
+            from tools import clarify_gateway as cg  # older core: no get_pending helper
+            with cg._lock:
+                entry = cg._entries.get(clarify_id)
+            return entry if entry is not None and not entry.event.is_set() else None
+        except Exception:
+            return None
+
+    @staticmethod
+    def _clarify_resolve(clarify_id: str, response: str) -> bool:
+        try:
+            from approval.clarify_gateway import resolve_gateway_clarify  # newer core
+        except ImportError:
+            from tools.clarify_gateway import resolve_gateway_clarify  # older core
+        return bool(resolve_gateway_clarify(clarify_id, response))
+
+    def _clarify_card(self, question: str, labels: list[str], clarify_id: str, multi: bool) -> dict[str, Any]:
+        options = [{"id": f"o{i}", "text": (labels[i].strip() or str(i + 1))[: self.CLARIFY_OPTION_CHARS]}
+                   for i in range(len(labels))]
+        return {
+            "card_type": "vote_interaction",
+            "main_title": {"title": f"❓ {question}".strip()[: self.CLARIFY_TITLE_CHARS],
+                           "desc": "可多选，选好后点提交" if multi else "选一项后点提交"},
+            "checkbox": {"question_key": f"q_{clarify_id}", "mode": 1 if multi else 0, "option_list": options},
+            "submit_button": {"text": "提交", "key": self.CLARIFY_SUBMIT_KEY},
+            "task_id": f"hermes_cl_{clarify_id}",
+        }
+
+    @staticmethod
+    def _closed_clarify_card(card: dict[str, Any], answered: bool) -> dict[str, Any]:
+        closed = dict(card)
+        checkbox = dict(card.get("checkbox") or {})
+        checkbox["disable"] = True  # only honoured on update (doc 101032)
+        closed["checkbox"] = checkbox
+        closed["submit_button"] = {"text": "✓ 已提交" if answered else "已失效 / expired",
+                                   "key": (card.get("submit_button") or {}).get("key", "submit")}
+        return closed
+
+    async def send_clarify(self, chat_id: str, question: str, choices: Optional[list], clarify_id: str,
+                           session_key: str, metadata: Optional[dict[str, Any]] = None) -> SendResult:
+        """Clarify with choices → a ``vote_interaction`` card (checkbox + 提交) resolved through the
+        published ``resolve_gateway_clarify``. Open-ended, >20 options or no reply context → base
+        numbered text + ``mark_awaiting_text`` (typed numeric picks still resolve either way)."""
+        fallback = dict(chat_id=chat_id, question=question, choices=choices, clarify_id=clarify_id,
+                        session_key=session_key, metadata=metadata)
+        if not choices or len(choices) > self.CLARIFY_MAX_OPTIONS:
+            return await super().send_clarify(**fallback)
+        req_id = self._cached_reply_req_id(chat_id, None)
+        if not req_id:
+            return await super().send_clarify(**fallback)
+        entry = self._clarify_pending(clarify_id)
+        multi = bool(getattr(entry, "multi_select", False))
+        labels = [str(c) for c in choices]
+        card = self._clarify_card(question, labels, clarify_id, multi)
+        # Labels/title are clipped by the card: post the full numbered list first when anything is cut.
+        clipped = len(f"❓ {question}") > self.CLARIFY_TITLE_CHARS or any(
+            len(label.strip()) > self.CLARIFY_OPTION_CHARS for label in labels)
+        try:
+            if clipped:
+                numbered = "\n".join(f"{i}. {label}" for i, label in enumerate(labels, start=1))
+                await self._send_reply_markdown(req_id, f"❓ {question}\n\n{numbered}\n\n在下方卡片中选择后点「提交」。")
+            response = await self._send_reply_request(req_id, {"msgtype": "template_card", "template_card": card})
+        except Exception as exc:
+            logger.warning("[%s] clarify card failed: %s — falling back to numbered text", self.name, exc)
+            return await super().send_clarify(**fallback)
+        if response.get("errcode") not in (0, None):
+            logger.warning("[%s] clarify card rejected: %s — falling back to numbered text", self.name, response.get("errmsg"))
+            return await super().send_clarify(**fallback)
+        self._clarify_cards[card["task_id"]] = {
+            "clarify_id": clarify_id, "session_key": session_key, "chat_id": chat_id,
+            "question_key": card["checkbox"]["question_key"], "choices": labels, "multi": multi,
+            "card": card, "submit_key": self.CLARIFY_SUBMIT_KEY,
+        }
+        if len(self._clarify_cards) > 128:  # unanswered cards are never clicked: bound the table
+            self._clarify_cards.pop(next(iter(self._clarify_cards)))
+        return SendResult(success=True, message_id=card["task_id"])
+
+    async def _on_clarify_card_event(self, payload: dict[str, Any], event: dict[str, Any],
+                                     state: dict[str, Any]) -> bool:
+        """Submit click on a clarify card → resolve the pending clarify, then close the card."""
+        task_id = str(event.get("task_id") or "")
+        req_id = str((payload.get("headers") or {}).get("req_id") or "")
+        clicker = str(((payload.get("body") or {}).get("from") or {}).get("userid") or "")
+        picks: list[str] = []
+        for item in ((event.get("selected_items") or {}).get("selected_item") or []):
+            if isinstance(item, dict) and str(item.get("question_key") or "") == state["question_key"]:
+                ids = (item.get("option_ids") or {}).get("option_id") or []
+                picks.extend(str(x) for x in (ids if isinstance(ids, list) else [ids]))
+        indices = sorted({int(p[1:]) for p in picks
+                          if p.startswith("o") and p[1:].isdigit() and int(p[1:]) < len(state["choices"])})
+        picked = [state["choices"][i] for i in indices]
+        resolved = False
+        if str(event.get("event_key") or "") == state["submit_key"] and picked:
+            # Same wire format a typed multi-select reply coerces to: a JSON array of choice labels.
+            answer = json.dumps(picked, ensure_ascii=False) if state["multi"] else picked[0]
+            try:
+                resolved = self._clarify_resolve(state["clarify_id"], answer)
+            except Exception as exc:
+                logger.error("[%s] clarify resolve failed: %s", self.name, exc)
+        if resolved:
+            self._clarify_cards.pop(task_id, None)
+        card = self._closed_clarify_card(state["card"], resolved)
+        try:
+            await self._send_json({"cmd": APP_CMD_RESPONSE_UPDATE, "headers": {"req_id": req_id},
+                                   "body": {"response_type": "update_template_card", "template_card": card,
+                                            **({"userids": [clicker]} if clicker else {})}})
+        except Exception as exc:
+            logger.debug("[%s] clarify card update failed: %s", self.name, exc)
+        logger.info("[%s] clarify submit task=%s picked=%d resolved=%d by=%s",
+                    self.name, task_id, len(picked), resolved, clicker)
         return True
