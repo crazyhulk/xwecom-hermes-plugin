@@ -39,6 +39,16 @@ class FakeWeComServer:
     def visible(self):
         return [self.screen[s].replace("​", "") for s in self.order] + [f"[md] {m}" for m in self.markdown]
 
+    @staticmethod
+    def _render(st):
+        """What the WeCom client shows: the <think></think> seed renders as its typing animation, not text."""
+        content = st.get("content") or ""
+        if not st.get("finish") and content.endswith("\n\n---\n<think></think>"):
+            content = content[:-len("\n\n---\n<think></think>")]
+        elif not st.get("finish") and content == "<think></think>":
+            content = ""
+        return content if (st.get("finish") or content) else st.get("thinking_content", "")
+
     async def handle(self, adapter, payload):
         cmd, req_id, body = payload["cmd"], payload["headers"]["req_id"], payload.get("body") or {}
         ack = {"headers": {"req_id": req_id}, "errcode": 0, "errmsg": "ok"}
@@ -48,7 +58,7 @@ class FakeWeComServer:
             if st["id"] not in self.finished:
                 if st["id"] not in self.screen:
                     self.order.append(st["id"])
-                self.screen[st["id"]] = st["content"] if (st.get("finish") or st.get("content")) else st.get("thinking_content", "")
+                self.screen[st["id"]] = self._render(st)
                 if st["finish"]:
                     self.finished.add(st["id"])
         elif cmd in ("aibot_respond_msg", "aibot_send_msg") and body.get("msgtype") == "markdown":
